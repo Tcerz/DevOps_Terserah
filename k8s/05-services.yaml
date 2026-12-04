@@ -340,11 +340,6 @@ spec:
               value: "audit-service"
             - name: PORT
               value: "3010"
-          env:
-            - name: SERVICE_NAME
-              value: "audit-service"
-            - name: PORT
-              value: "3010"
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
