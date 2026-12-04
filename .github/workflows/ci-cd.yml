@@ -20,11 +20,25 @@ jobs:
         id: vars
         run: echo "short_sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
 
-      - name: Setup Kubectl & Validasi Manifest Kubernetes
-        uses: azure/setup-kubectl@v4
+      - name: Validasi YAML Manifest k8s/ (Offline)
+        run: |
+          python3 - <<'EOF'
+          import glob, sys
+          try:
+              import yaml
+          except ImportError:
+              import subprocess
+              subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "pyyaml"])
+              import yaml
 
-      - name: Dry-Run Validasi YAML k8s/
-        run: kubectl apply --dry-run=client --validate=false -f k8s/
+          for f in sorted(glob.glob("k8s/*.yaml")):
+              with open(f, "r", encoding="utf-8") as fh:
+                  docs = [d for d in yaml.safe_load_all(fh) if d is not None]
+              assert len(docs) > 0, f"{f} kosong"
+              for d in docs:
+                  assert "apiVersion" in d and "kind" in d and "metadata" in d, f"{f} bukan manifest K8s valid"
+              print(f"OK: {f} ({len(docs)} resource)")
+          EOF
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
