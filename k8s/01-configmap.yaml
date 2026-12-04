@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dsp-config
+  namespace: digital-safety-patrol
+data:
+  NODE_ENV: "production"
+  TZ: "Asia/Jakarta"
+  JWT_EXPIRES_IN: "8h"
+  SEED_ON_START: "true"
+  MAX_FILE_SIZE_MB: "5"
+  MAX_PHOTOS_PER_REPORT: "10"
+  UPLOAD_DIR: "uploads"
+  FRONTEND_URL: "http://localhost:30080, http://localhost:8080"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mysql-init-script
+  namespace: digital-safety-patrol
+data:
+  01-create-databases.sh: |
+    #!/bin/bash
+    set -e
+    mysql -uroot -p"$MYSQL_ROOT_PASSWORD" <<-EOSQL
+    CREATE DATABASE IF NOT EXISTS auth_db;
+    CREATE DATABASE IF NOT EXISTS master_data_db;
+    CREATE DATABASE IF NOT EXISTS report_db;
+    CREATE DATABASE IF NOT EXISTS notification_db;
+    CREATE DATABASE IF NOT EXISTS audit_db;
+    CREATE USER IF NOT EXISTS 'auth_user'@'%' IDENTIFIED BY '${SERVICE_DB_PASSWORD}';
+    CREATE USER IF NOT EXISTS 'master_data_user'@'%' IDENTIFIED BY '${SERVICE_DB_PASSWORD}';
+    CREATE USER IF NOT EXISTS 'report_user'@'%' IDENTIFIED BY '${SERVICE_DB_PASSWORD}';
+    CREATE USER IF NOT EXISTS 'notification_user'@'%' IDENTIFIED BY '${SERVICE_DB_PASSWORD}';
+    CREATE USER IF NOT EXISTS 'audit_user'@'%' IDENTIFIED BY '${SERVICE_DB_PASSWORD}';
+    GRANT ALL PRIVILEGES ON auth_db.* TO 'auth_user'@'%';
+    GRANT ALL PRIVILEGES ON master_data_db.* TO 'master_data_user'@'%';
+    GRANT ALL PRIVILEGES ON report_db.* TO 'report_user'@'%';
+    GRANT ALL PRIVILEGES ON notification_db.* TO 'notification_user'@'%';
+    GRANT ALL PRIVILEGES ON audit_db.* TO 'audit_user'@'%';
+    FLUSH PRIVILEGES;
+    EOSQL

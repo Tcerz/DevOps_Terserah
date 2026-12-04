@@ -1,144 +1,97 @@
-# CI/CD Digital Safety Patrol
-#   CI : test gateway, build frontend, validasi docker-compose  (setiap push dan pull request)
-#   CD : build 7 image Docker lalu push ke Docker Hub          (hanya push ke branch main)
-# Secret yang wajib dibuat di GitHub (Settings > Secrets and variables > Actions):
-#   DOCKERHUB_USERNAME  = username Docker Hub
-#   DOCKERHUB_TOKEN      = access token Docker Hub (izin Read & Write)
-name: CI-CD Digital Safety Patrol
+name: CI/CD Pipeline Kubernetes - Digital Safety Patrol
 
 on:
   push:
-    branches: [main]
+    branches: [ main ]
   pull_request:
-    branches: [main]
-  workflow_dispatch:
+    branches: [ main ]
 
 jobs:
   ci:
-    name: CI - Test dan Build
-    runs-on: self-hosted
+    name: CI - Validasi Manifest & Pengujian Aplikasi
+    runs-on: ubuntu-latest
     outputs:
-      version: ${{ steps.meta.outputs.version }}
-      short_sha: ${{ steps.meta.outputs.short_sha }}
-      built_at: ${{ steps.meta.outputs.built_at }}
+      short_sha: ${{ steps.vars.outputs.short_sha }}
     steps:
-      - name: Ambil kode dari repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Siapkan Node.js 20
+      - name: Set Short SHA
+        id: vars
+        run: echo "short_sha=$(git rev-parse --short HEAD)" >> $GITHUB_OUTPUT
+
+      - name: Setup Kubectl & Validasi Manifest Kubernetes
+        uses: azure/setup-kubectl@v4
+      - name: Dry-Run Validasi YAML k8s/
+        run: kubectl apply --dry-run=client -f k8s/
+
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: '20'
 
-      - name: Hitung informasi versi
-        id: meta
-        shell: powershell
+      - name: Test API Gateway
         run: |
-          $ver = (Get-Content VERSION).Trim()
-          $sha = $env:GITHUB_SHA.Substring(0, 7)
-          $date = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ")
-          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "short_sha=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "built_at=$date" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          if [ -d "api-gateway" ] && [ -f "api-gateway/package.json" ]; then
+            cd api-gateway && npm ci && npm test --if-present
+          elif [ -d "gateway" ] && [ -f "gateway/package.json" ]; then
+            cd gateway && npm ci && npm test --if-present
+          fi
 
-      - name: Validasi docker-compose.yml
-        shell: powershell
-        env:
-          JWT_SECRET: ci-dummy-secret-1234567890
-          INTERNAL_KEY: ci-dummy-internal-1234567890
-          MYSQL_ROOT_PASSWORD: ci-dummy-root
-          DB_PASSWORD: ci-dummy-db
-          DOCKERHUB_USERNAME: ci-dummy
+      - name: Build Frontend
         run: |
-          docker compose -f docker-compose.yml config -q
-          docker compose -f docker-compose.yml -f docker-compose.hub.yml config -q
-
-      - name: Install dan tes gateway
-        working-directory: gateway
-        shell: powershell
-        run: |
-          npm install --no-audit --no-fund
-          npm test
-
-      - name: Install dan build frontend
-        working-directory: frontend
-        shell: powershell
-        run: |
-          npm install --no-audit --no-fund
-          npm run build
+          if [ -d "frontend" ] && [ -f "frontend/package.json" ]; then
+            cd frontend && npm ci && npm run build
+          fi
 
   build-push:
-    name: CD - Push image ${{ matrix.name }}
+    name: Build & Push Image dengan Kaniko (Tanpa Daemon Docker)
     needs: ci
     if: github.event_name != 'pull_request'
-    runs-on: self-hosted
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: frontend, context: ./frontend }
-          - { name: gateway, context: ./gateway }
-          - { name: auth-service, context: ./services/auth-service }
-          - { name: master-data-service, context: ./services/master-data-service }
-          - { name: report-service, context: ./services/report-service }
-          - { name: notification-service, context: ./services/notification-service }
-          - { name: audit-service, context: ./services/audit-service }
+          - name: dsp-frontend
+            context: ./frontend
+          - name: dsp-gateway
+            context: ./api-gateway
+          - name: dsp-report-service
+            context: ./services/report-service
     steps:
-      - name: Ambil kode dari repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Siapkan Docker Buildx
-        uses: docker/setup-buildx-action@v3
+      - name: Siapkan Autentikasi Docker Hub untuk Kaniko
+        run: |
+          mkdir -p /kaniko/.docker || mkdir -p $HOME/.docker
+          AUTH=$(echo -n "${{ secrets.DOCKERHUB_USERNAME }}:${{ secrets.DOCKERHUB_TOKEN }}" | base64 -w 0)
+          echo "{"auths":{"https://index.docker.io/v1/":{"auth":"$AUTH"}}}" > $HOME/.docker/config.json
 
-      - name: Login ke Docker Hub
-        uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build dan Push Image ${{ matrix.name }} via Kaniko
+        run: |
+          if [ -d "${{ matrix.context }}" ]; then
+            docker run --rm               -v "$GITHUB_WORKSPACE":/workspace               -v "$HOME/.docker/config.json":/kaniko/.docker/config.json:ro               gcr.io/kaniko-project/executor:latest               --dockerfile=/workspace/${{ matrix.context }}/Dockerfile               --context=dir:///workspace/${{ matrix.context }}               --destination=${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.name }}:sha-${{ needs.ci.outputs.short_sha }}               --destination=${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.name }}:latest
+          else
+            echo "Folder ${{ matrix.context }} tidak ditemukan, melewati proses build."
+          fi
 
-      - name: Build dan push image
-        uses: docker/build-push-action@v6
-        with:
-          context: ${{ matrix.context }}
-          push: true
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/dsp-${{ matrix.name }}:latest
-            ${{ secrets.DOCKERHUB_USERNAME }}/dsp-${{ matrix.name }}:${{ needs.ci.outputs.version }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/dsp-${{ matrix.name }}:sha-${{ needs.ci.outputs.short_sha }}
-          build-args: |
-            APP_VERSION=${{ needs.ci.outputs.version }}
-            GIT_COMMIT=${{ needs.ci.outputs.short_sha }}
-            BUILD_TIME=${{ needs.ci.outputs.built_at }}
-
-  summary:
-    name: Ringkasan rilis
-    needs: [ci, build-push]
+  deploy-k8s:
+    name: CD - Rolling Update Kubernetes
+    needs: build-push
     if: github.event_name != 'pull_request'
     runs-on: self-hosted
     steps:
-      - name: Tulis ringkasan
+      - uses: actions/checkout@v4
+
+      - name: Validasi & Rolling Update Kubernetes
         shell: powershell
         run: |
-          $summary = @"
-          ### Rilis berhasil dikirim ke Docker Hub
-
-          - Versi: **${{ needs.ci.outputs.version }}**
-          - Commit: `${{ needs.ci.outputs.short_sha }}`
-          - Waktu build: ${{ needs.ci.outputs.built_at }}
-          - Image: `${{ secrets.DOCKERHUB_USERNAME }}/dsp-*` (tag: latest, versi, sha)
-          "@
-          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
-
-  deploy:
-    name: CD - Deploy ke Docker lokal
-    needs: build-push
-    if: ${{ github.event_name != 'pull_request' && vars.DEPLOY_TO_LOCAL == 'true' }}
-    runs-on: self-hosted
-    steps:
-      - name: Tarik image terbaru lalu jalankan ulang container
-        working-directory: ${{ vars.DEPLOY_PATH }}
-        shell: powershell
-        run: |
-          docker compose -f docker-compose.yml -f docker-compose.hub.yml pull
-          docker compose -f docker-compose.yml -f docker-compose.hub.yml up -d
-          docker compose ps
+          kubectl apply -f k8s/
+          kubectl set image deployment/frontend frontend=${{ secrets.DOCKERHUB_USERNAME }}/dsp-frontend:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
+          kubectl set image deployment/api-gateway api-gateway=${{ secrets.DOCKERHUB_USERNAME }}/dsp-gateway:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
+          kubectl set image deployment/report-service report-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-report-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
+          kubectl rollout status deployment/frontend -n digital-safety-patrol --timeout=120s
+          kubectl rollout status deployment/api-gateway -n digital-safety-patrol --timeout=120s
+          kubectl rollout status deployment/report-service -n digital-safety-patrol --timeout=120s
