@@ -22,6 +22,7 @@ jobs:
 
       - name: Setup Kubectl & Validasi Manifest Kubernetes
         uses: azure/setup-kubectl@v4
+
       - name: Dry-Run Validasi YAML k8s/
         run: kubectl apply --dry-run=client -f k8s/
 
@@ -32,9 +33,7 @@ jobs:
 
       - name: Test API Gateway
         run: |
-          if [ -d "api-gateway" ] && [ -f "api-gateway/package.json" ]; then
-            cd api-gateway && npm ci && npm test --if-present
-          elif [ -d "gateway" ] && [ -f "gateway/package.json" ]; then
+          if [ -d "gateway" ] && [ -f "gateway/package.json" ]; then
             cd gateway && npm ci && npm test --if-present
           fi
 
@@ -56,26 +55,37 @@ jobs:
           - name: dsp-frontend
             context: ./frontend
           - name: dsp-gateway
-            context: ./api-gateway
+            context: ./gateway
+          - name: dsp-auth-service
+            context: ./services/auth-service
+          - name: dsp-master-data-service
+            context: ./services/master-data-service
           - name: dsp-report-service
             context: ./services/report-service
+          - name: dsp-notification-service
+            context: ./services/notification-service
+          - name: dsp-audit-service
+            context: ./services/audit-service
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Siapkan Autentikasi Docker Hub untuk Kaniko
         run: |
-          mkdir -p /kaniko/.docker || mkdir -p $HOME/.docker
+          mkdir -p "$HOME/.docker"
           AUTH=$(echo -n "${{ secrets.DOCKERHUB_USERNAME }}:${{ secrets.DOCKERHUB_TOKEN }}" | base64 -w 0)
-          echo "{"auths":{"https://index.docker.io/v1/":{"auth":"$AUTH"}}}" > $HOME/.docker/config.json
+          printf '{"auths":{"https://index.docker.io/v1/":{"auth":"%s"}}}\n' "$AUTH" > "$HOME/.docker/config.json"
 
       - name: Build dan Push Image ${{ matrix.name }} via Kaniko
         run: |
-          if [ -d "${{ matrix.context }}" ]; then
-            docker run --rm               -v "$GITHUB_WORKSPACE":/workspace               -v "$HOME/.docker/config.json":/kaniko/.docker/config.json:ro               gcr.io/kaniko-project/executor:latest               --dockerfile=/workspace/${{ matrix.context }}/Dockerfile               --context=dir:///workspace/${{ matrix.context }}               --destination=${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.name }}:sha-${{ needs.ci.outputs.short_sha }}               --destination=${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.name }}:latest
-          else
-            echo "Folder ${{ matrix.context }} tidak ditemukan, melewati proses build."
-          fi
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE":/workspace \
+            -v "$HOME/.docker/config.json":/kaniko/.docker/config.json:ro \
+            gcr.io/kaniko-project/executor:latest \
+            --dockerfile="/workspace/${{ matrix.context }}/Dockerfile" \
+            --context="dir:///workspace/${{ matrix.context }}" \
+            --destination="${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.name }}:sha-${{ needs.ci.outputs.short_sha }}" \
+            --destination="${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.name }}:latest"
 
   deploy-k8s:
     name: CD - Rolling Update Kubernetes
@@ -89,9 +99,18 @@ jobs:
         shell: powershell
         run: |
           kubectl apply -f k8s/
+          kubectl rollout status deployment/mysql -n digital-safety-patrol --timeout=300s
           kubectl set image deployment/frontend frontend=${{ secrets.DOCKERHUB_USERNAME }}/dsp-frontend:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
           kubectl set image deployment/api-gateway api-gateway=${{ secrets.DOCKERHUB_USERNAME }}/dsp-gateway:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
+          kubectl set image deployment/auth-service auth-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-auth-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
+          kubectl set image deployment/master-data-service master-data-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-master-data-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
           kubectl set image deployment/report-service report-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-report-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
-          kubectl rollout status deployment/frontend -n digital-safety-patrol --timeout=120s
-          kubectl rollout status deployment/api-gateway -n digital-safety-patrol --timeout=120s
-          kubectl rollout status deployment/report-service -n digital-safety-patrol --timeout=120s
+          kubectl set image deployment/notification-service notification-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-notification-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
+          kubectl set image deployment/audit-service audit-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-audit-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
+          kubectl rollout status deployment/frontend -n digital-safety-patrol --timeout=180s
+          kubectl rollout status deployment/api-gateway -n digital-safety-patrol --timeout=180s
+          kubectl rollout status deployment/auth-service -n digital-safety-patrol --timeout=180s
+          kubectl rollout status deployment/master-data-service -n digital-safety-patrol --timeout=180s
+          kubectl rollout status deployment/report-service -n digital-safety-patrol --timeout=180s
+          kubectl rollout status deployment/notification-service -n digital-safety-patrol --timeout=180s
+          kubectl rollout status deployment/audit-service -n digital-safety-patrol --timeout=180s
