@@ -34,13 +34,17 @@ jobs:
       - name: Test API Gateway
         run: |
           if [ -d "gateway" ] && [ -f "gateway/package.json" ]; then
-            cd gateway && npm ci && npm test --if-present
+            cd gateway
+            if [ -f "package-lock.json" ]; then npm ci; else npm install; fi
+            npm test --if-present
           fi
 
       - name: Build Frontend
         run: |
           if [ -d "frontend" ] && [ -f "frontend/package.json" ]; then
-            cd frontend && npm ci && npm run build
+            cd frontend
+            if [ -f "package-lock.json" ]; then npm ci; else npm install; fi
+            npm run build
           fi
 
   build-push:
@@ -53,27 +57,40 @@ jobs:
       matrix:
         include:
           - name: dsp-frontend
-            context: ./frontend
+            context: frontend
           - name: dsp-gateway
-            context: ./gateway
+            context: gateway
           - name: dsp-auth-service
-            context: ./services/auth-service
+            context: services/auth-service
           - name: dsp-master-data-service
-            context: ./services/master-data-service
+            context: services/master-data-service
           - name: dsp-report-service
-            context: ./services/report-service
+            context: services/report-service
           - name: dsp-notification-service
-            context: ./services/notification-service
+            context: services/notification-service
           - name: dsp-audit-service
-            context: ./services/audit-service
+            context: services/audit-service
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Validasi Secrets Docker Hub
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_PASS: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKERHUB_USER" ] || [ -z "$DOCKERHUB_PASS" ]; then
+            echo "::error::Secret DOCKERHUB_USERNAME atau DOCKERHUB_TOKEN belum diatur di Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
       - name: Siapkan Autentikasi Docker Hub untuk Kaniko
+        env:
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_PASS: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           mkdir -p "$HOME/.docker"
-          AUTH=$(echo -n "${{ secrets.DOCKERHUB_USERNAME }}:${{ secrets.DOCKERHUB_TOKEN }}" | base64 -w 0)
+          AUTH=$(printf '%s:%s' "$DOCKERHUB_USER" "$DOCKERHUB_PASS" | base64 -w 0)
           printf '{"auths":{"https://index.docker.io/v1/":{"auth":"%s"}}}\n' "$AUTH" > "$HOME/.docker/config.json"
 
       - name: Build dan Push Image ${{ matrix.name }} via Kaniko
@@ -95,18 +112,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validasi & Rolling Update Kubernetes
-        shell: powershell
+      - name: Setup Kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Konfigurasi Kubeconfig & Rolling Update Kubernetes
+        shell: bash
+        env:
+          KUBE_CONFIG_DATA: ${{ secrets.KUBECONFIG }}
+          DOCKERHUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
+          SHORT_SHA: ${{ needs.ci.outputs.short_sha }}
         run: |
+          if [ -n "$KUBE_CONFIG_DATA" ]; then
+            mkdir -p "$HOME/.kube"
+            if echo "$KUBE_CONFIG_DATA" | base64 -d > "$HOME/.kube/config" 2>/dev/null && grep -q "clusters:" "$HOME/.kube/config"; then
+              echo "KUBECONFIG (base64) dimuat."
+            else
+              printf '%s\n' "$KUBE_CONFIG_DATA" > "$HOME/.kube/config"
+              echo "KUBECONFIG (raw YAML) dimuat."
+            fi
+            chmod 600 "$HOME/.kube/config"
+          fi
+
+          if ! kubectl cluster-info >/dev/null 2>&1; then
+            echo "::warning::Tidak ada cluster Kubernetes yang terhubung ke runner ubuntu-latest (tambahkan secret KUBECONFIG atau gunakan self-hosted runner untuk deploy otomatis)."
+            exit 0
+          fi
+
           kubectl apply -f k8s/
           kubectl rollout status deployment/mysql -n digital-safety-patrol --timeout=300s
-          kubectl set image deployment/frontend frontend=${{ secrets.DOCKERHUB_USERNAME }}/dsp-frontend:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
-          kubectl set image deployment/api-gateway api-gateway=${{ secrets.DOCKERHUB_USERNAME }}/dsp-gateway:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
-          kubectl set image deployment/auth-service auth-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-auth-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
-          kubectl set image deployment/master-data-service master-data-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-master-data-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
-          kubectl set image deployment/report-service report-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-report-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
-          kubectl set image deployment/notification-service notification-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-notification-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
-          kubectl set image deployment/audit-service audit-service=${{ secrets.DOCKERHUB_USERNAME }}/dsp-audit-service:sha-${{ needs.ci.outputs.short_sha }} -n digital-safety-patrol
+          kubectl set image deployment/frontend frontend="${DOCKERHUB_USER}/dsp-frontend:sha-${SHORT_SHA}" -n digital-safety-patrol
+          kubectl set image deployment/api-gateway api-gateway="${DOCKERHUB_USER}/dsp-gateway:sha-${SHORT_SHA}" -n digital-safety-patrol
+          kubectl set image deployment/auth-service auth-service="${DOCKERHUB_USER}/dsp-auth-service:sha-${SHORT_SHA}" -n digital-safety-patrol
+          kubectl set image deployment/master-data-service master-data-service="${DOCKERHUB_USER}/dsp-master-data-service:sha-${SHORT_SHA}" -n digital-safety-patrol
+          kubectl set image deployment/report-service report-service="${DOCKERHUB_USER}/dsp-report-service:sha-${SHORT_SHA}" -n digital-safety-patrol
+          kubectl set image deployment/notification-service notification-service="${DOCKERHUB_USER}/dsp-notification-service:sha-${SHORT_SHA}" -n digital-safety-patrol
+          kubectl set image deployment/audit-service audit-service="${DOCKERHUB_USER}/dsp-audit-service:sha-${SHORT_SHA}" -n digital-safety-patrol
           kubectl rollout status deployment/frontend -n digital-safety-patrol --timeout=180s
           kubectl rollout status deployment/api-gateway -n digital-safety-patrol --timeout=180s
           kubectl rollout status deployment/auth-service -n digital-safety-patrol --timeout=180s
