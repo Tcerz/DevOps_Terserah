@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: auth-service
-          image: nurihsanfebrianto/dsp-auth-service:1.0.0
+          image: nurihsanfebrianto/dsp-auth-service:latest
           ports:
             - containerPort: 3001
           envFrom:
@@ -97,7 +97,7 @@ spec:
     spec:
       containers:
         - name: master-data-service
-          image: nurihsanfebrianto/dsp-master-data-service:1.0.0
+          image: nurihsanfebrianto/dsp-master-data-service:latest
           ports:
             - containerPort: 3006
           envFrom:
@@ -174,7 +174,7 @@ spec:
     spec:
       containers:
         - name: report-service
-          image: nurihsanfebrianto/dsp-report-service:1.0.0
+          image: nurihsanfebrianto/dsp-report-service:latest
           ports:
             - containerPort: 3003
           envFrom:
@@ -258,7 +258,7 @@ spec:
     spec:
       containers:
         - name: notification-service
-          image: nurihsanfebrianto/dsp-notification-service:1.0.0
+          image: nurihsanfebrianto/dsp-notification-service:latest
           ports:
             - containerPort: 3008
           envFrom:
@@ -329,12 +329,17 @@ spec:
     spec:
       containers:
         - name: audit-service
-          image: nurihsanfebrianto/dsp-audit-service:1.0.0
+          image: nurihsanfebrianto/dsp-audit-service:latest
           ports:
             - containerPort: 3010
           envFrom:
             - configMapRef:
                 name: dsp-config
+          env:
+            - name: SERVICE_NAME
+              value: "audit-service"
+            - name: PORT
+              value: "3010"
           env:
             - name: SERVICE_NAME
               value: "audit-service"
