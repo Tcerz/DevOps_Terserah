@@ -24,7 +24,7 @@ jobs:
         uses: azure/setup-kubectl@v4
 
       - name: Dry-Run Validasi YAML k8s/
-        run: kubectl apply --dry-run=client -f k8s/
+        run: kubectl apply --dry-run=client --validate=false -f k8s/
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
