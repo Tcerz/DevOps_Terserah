@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: api-gateway
-          image: nurihsanfebrianto/dsp-gateway:1.0.0
+          image: nurihsanfebrianto/dsp-gateway:latest
           ports:
             - containerPort: 8080
           envFrom:
@@ -79,7 +79,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: nurihsanfebrianto/dsp-frontend:1.0.0
+          image: nurihsanfebrianto/dsp-frontend:latest
           ports:
             - containerPort: 80
           resources:
