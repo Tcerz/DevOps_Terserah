@@ -13,10 +13,6 @@ spec:
       labels:
         app: auth-service
     spec:
-      initContainers:
-        - name: wait-for-mysql
-          image: busybox:1.36
-          command: ['sh', '-c', 'until nc -z mysql 3306; do echo waiting for mysql; sleep 2; done;']
       containers:
         - name: auth-service
           image: nurihsanfebrianto/dsp-auth-service:1.0.0
@@ -99,10 +95,6 @@ spec:
       labels:
         app: master-data-service
     spec:
-      initContainers:
-        - name: wait-for-mysql
-          image: busybox:1.36
-          command: ['sh', '-c', 'until nc -z mysql 3306; do echo waiting for mysql; sleep 2; done;']
       containers:
         - name: master-data-service
           image: nurihsanfebrianto/dsp-master-data-service:1.0.0
@@ -180,10 +172,6 @@ spec:
       labels:
         app: report-service
     spec:
-      initContainers:
-        - name: wait-for-mysql
-          image: busybox:1.36
-          command: ['sh', '-c', 'until nc -z mysql 3306; do echo waiting for mysql; sleep 2; done;']
       containers:
         - name: report-service
           image: nurihsanfebrianto/dsp-report-service:1.0.0
@@ -268,10 +256,6 @@ spec:
       labels:
         app: notification-service
     spec:
-      initContainers:
-        - name: wait-for-mysql
-          image: busybox:1.36
-          command: ['sh', '-c', 'until nc -z mysql 3306; do echo waiting for mysql; sleep 2; done;']
       containers:
         - name: notification-service
           image: nurihsanfebrianto/dsp-notification-service:1.0.0
@@ -343,10 +327,6 @@ spec:
       labels:
         app: audit-service
     spec:
-      initContainers:
-        - name: wait-for-mysql
-          image: busybox:1.36
-          command: ['sh', '-c', 'until nc -z mysql 3306; do echo waiting for mysql; sleep 2; done;']
       containers:
         - name: audit-service
           image: nurihsanfebrianto/dsp-audit-service:1.0.0
