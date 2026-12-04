@@ -91,7 +91,7 @@ jobs:
     name: CD - Rolling Update Kubernetes
     needs: build-push
     if: github.event_name != 'pull_request'
-    runs-on: self-hosted
+    runs-on: runs-on
     steps:
       - uses: actions/checkout@v4
 
