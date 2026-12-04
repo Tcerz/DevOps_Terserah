@@ -23,4 +23,4 @@ ENV NODE_ENV=production
 USER node
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \
   CMD node -e "fetch('http://localhost:'+process.env.PORT+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
-ENTRYPOINT ["./scripts/entrypoint.sh"]
+ENTRYPOINT ["/bin/sh", "./scripts/entrypoint.sh"]
